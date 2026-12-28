@@ -25,6 +25,7 @@ const OrcWarrior = lazy(() => import('./OrcWarrior').then(m => ({ default: m.Orc
 const OrcBarbarian = lazy(() => import('./OrcBarbarian').then(m => ({ default: m.OrcBarbarian })));
 const GolemWarrior = lazy(() => import('./GolemWarrior').then(m => ({ default: m.GolemWarrior })));
 const DragonCharacter = lazy(() => import('./DragonCharacter').then(m => ({ default: m.DragonCharacter })));
+const FireDragonCharacter = lazy(() => import('./FireDragonCharacter').then(m => ({ default: m.FireDragonCharacter })));
 const WarriorWoman = lazy(() => import('./WarriorWoman').then(m => ({ default: m.WarriorWoman })));
 
 // Map world size in px; the map is shown at one fixed scale, a little larger than the screen.
@@ -271,6 +272,7 @@ export function GameMap() {
         {!racing && <Suspense fallback={null}><OrcBarbarian runtime={runtime} enemyPresent={false} /></Suspense>}
         {!racing && <Suspense fallback={null}><GolemWarrior /></Suspense>}
         {!racing && <Suspense fallback={null}><DragonCharacter /></Suspense>}
+        {!racing && <Suspense fallback={null}><FireDragonCharacter /></Suspense>}
         {!racing && <Suspense fallback={null}><WarriorWoman /></Suspense>}
         </div>
       </div>
