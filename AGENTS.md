@@ -66,3 +66,5 @@ use the editor.
 - Read the `3d-game` skill before game changes.
 
 - Map models walk only on sim/ground.ts (traced by scripts/ground/build.py), wander via sim/roam.ts; scenery-cover.ts hides them behind scenery by masking the model (SceneryCut), never by repainting map pixels over it; shadowed road the colours miss goes in build.py's `flat` list. Why: flat picture needs traced ground and depth, and repainted copies showed as patches; rerun and re-upload scenery-height on art change.
+
+- The dragon flies a fixed round (sim/dragon.ts DRAGON_ROUTE) inside the palace wall; its height comes from sim/scenery-tops.json (scripts/ground/heights.py, from scenery-height.png), and above the box's room DragonCharacter carries the whole box up with a map-space shadow. Why: flight must clear scenery under and in front of it without a larger canvas; rerun heights.py when the art or the route changes.

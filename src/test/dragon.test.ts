@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { canStand } from '@/game/sim/ground';
 import { createDragonPose, dragonAnkle, dragonFoot, dragonPose, DRAGON_STANCE, type DragonLeg } from '@/game/dragon-pose';
-import { createDragon, dragonDisplay, stepDragon, DRAGON_FLY_HEIGHT, DRAGON_STRIDE_UNITS } from '@/game/sim/dragon';
+import { createDragon, dragonDisplay, stepDragon, DRAGON_CLEAR, DRAGON_CRUISE, DRAGON_RISE, DRAGON_STRIDE_UNITS } from '@/game/sim/dragon';
+import { sceneryTop } from '@/game/sim/scenery-tops';
 
 const LEGS: DragonLeg[] = ['LH', 'LF', 'RH', 'RF'];
 const TAU = Math.PI * 2;
@@ -38,56 +39,77 @@ describe('dragon walk', () => {
   });
 });
 
-describe('dragon beat', () => {
-  it('wanders on open ground, never onto trees, bushes or walls, flying once at each stop', () => {
-    const s = createDragon();
-    const stops = new Set<string>();
-    for (let i = 0; i < 60 * 400 && s.displays < 5; i++) {
-      if (stepDragon(s, 1 / 60)) stops.add(`${Math.round(s.x / 20)},${Math.round(s.y / 20)}`);
-      expect(canStand(s.x, s.y, 2)).toBe(true);
+describe('dragon flight', () => {
+  // The boundary wall in native map px (scripts/ground/build.py): the east wall and the south wall's line.
+  const SOUTH_WALL: [number, number][] = [[-20, 560], [150, 720], [165, 780], [430, 805], [680, 800], [940, 775], [1000, 690], [1015, 600]];
+  const insideWall = (x: number, y: number) => {
+    if (x < 0 || x > 985 || y < 40) return false;
+    for (let i = 0; i + 1 < SOUTH_WALL.length; i++) {
+      const a = SOUTH_WALL[i], b = SOUTH_WALL[i + 1];
+      if (!a || !b || x < a[0] || x > b[0]) continue;
+      return y < a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]) - 17;
     }
-    expect(s.displays).toBe(5);
-    expect(stops.size).toBeGreaterThanOrEqual(3);
-  });
-
-  it('keeps its wings folded and its feet on the ground whenever it is not flying', () => {
+    return true;
+  };
+  const flyOnce = (each: (s: ReturnType<typeof createDragon>) => void) => {
     const s = createDragon();
-    for (let i = 0; i < 60 * 120; i++) {
+    for (let i = 0; i < 60 * 120; i++) { const ended = stepDragon(s, 1 / 60); each(s); if (ended) return s; }
+    throw new Error('the flight never ended');
+  };
+
+  it('never leaves the ground without open, beating wings, and stands with them folded', () => {
+    const s = createDragon();
+    for (let i = 0; i < 60 * 150; i++) {
       stepDragon(s, 1 / 60);
-      if (s.mode === 'display') continue;
-      expect(dragonDisplay(s.display).spread).toBe(0);
-      expect(s.height).toBe(0);
+      const show = dragonDisplay(s);
+      if (s.height > .01) { expect(show.spread).toBeGreaterThan(.99); expect(show.flap).toBeGreaterThan(.5); }
+      if (s.mode === 'rest') { expect(show.spread).toBe(0); expect(s.height).toBe(0); }
     }
+    expect(s.flights).toBeGreaterThanOrEqual(2);
   });
 
-  it('flies up to full height beating its wings, and is back on the ground with them folded when the flight ends', () => {
-    const s = createDragon();
-    let top = 0, flights = 0;
-    for (let i = 0; i < 60 * 60 && flights < 1; i++) {
-      const ended = stepDragon(s, 1 / 60);
-      if (s.mode === 'display') {
-        const show = dragonDisplay(s.display);
-        top = Math.max(top, s.height);
-        // It never leaves the ground without open, beating wings.
-        if (s.height > .01) { expect(show.spread).toBeGreaterThan(.99); expect(show.flap).toBeGreaterThan(.5); }
-      }
-      if (ended) { flights++; expect(s.height).toBe(0); }
-    }
-    expect(flights).toBe(1);
-    expect(top).toBeCloseTo(DRAGON_FLY_HEIGHT, 2);
-    expect(dragonDisplay(.999).spread).toBeLessThan(.01);
+  it('stays inside the palace boundary wall the whole way round', () => {
+    flyOnce(s => expect(insideWall(s.x, s.y)).toBe(true));
   });
 
-  it('swings its tail out behind a turn and lets it settle back to the middle', () => {
-    const s = createDragon();
+  it('passes all four sides of the lion court: east, south, west and north of the statue', () => {
+    const sides = new Set<string>(), LION = { x: 410, y: 370 };
+    flyOnce(s => {
+      if (s.height < 1) return;
+      const dx = s.x - LION.x, dy = s.y - LION.y;
+      if (Math.abs(dx) > Math.abs(dy) * 1.5) sides.add(dx > 0 ? 'east' : 'west');
+      else if (Math.abs(dy) > Math.abs(dx)) sides.add(dy > 0 ? 'south' : 'north');
+    });
+    expect([...sides].sort()).toEqual(['east', 'north', 'south', 'west']);
+  });
+
+  it('flies over whatever stands in its way, climbing above its cruising height for the tall things', () => {
+    let top = 0;
+    flyOnce(s => {
+      if (s.mode !== 'fly') return;
+      expect(s.height).toBeGreaterThanOrEqual(DRAGON_CRUISE - 1e-6);
+      // The spot it is over is sampled between the traced path points, so a neighbouring cell may apply.
+      const under = Math.min(sceneryTop(s.x, s.y), sceneryTop(s.x - 3, s.y), sceneryTop(s.x + 3, s.y), sceneryTop(s.x, s.y - 3), sceneryTop(s.x, s.y + 3));
+      if (under > 0) expect(s.height * DRAGON_RISE).toBeGreaterThanOrEqual(under + DRAGON_CLEAR - 1);
+      top = Math.max(top, s.height);
+    });
+    // The lion statue stands taller than the cruising height: it has to go well above it.
+    expect(top).toBeGreaterThan(DRAGON_CRUISE * 1.8);
+  });
+
+  it('comes back to its own spot and lands there', () => {
+    const start = createDragon();
+    const s = flyOnce(() => {});
+    expect(s.x).toBeCloseTo(start.x, 6); expect(s.y).toBeCloseTo(start.y, 6);
+    expect(s.height).toBe(0); expect(s.mode).toBe('rest'); expect(s.flights).toBe(1);
+    expect(canStand(s.x, s.y, 2)).toBe(true);
+  });
+
+  it('swings its tail out behind a turn and lets it settle once it is down', () => {
     let swung = 0;
-    for (let i = 0; i < 60 * 60 && s.displays < 1; i++) stepDragon(s, 1 / 60);
-    // After the flight it turns for the next mark: the tail trails, then comes to rest once it stops turning.
-    for (let i = 0; i < 60 * 6; i++) { stepDragon(s, 1 / 60); swung = Math.max(swung, Math.abs(s.tail)); }
+    const s = flyOnce(d => { swung = Math.max(swung, Math.abs(d.tail)); });
     expect(swung).toBeGreaterThan(.15);
-    for (let i = 0; i < 60 * 60 && s.mode !== 'display'; i++) stepDragon(s, 1 / 60);
-    // In the air it holds its heading, so the swing dies away.
-    for (let i = 0; i < 60 * 4; i++) stepDragon(s, 1 / 60);
-    expect(Math.abs(s.tail)).toBeLessThan(.02);
+    for (let i = 0; i < 60 * 2.5; i++) stepDragon(s, 1 / 60);
+    expect(Math.abs(s.tail)).toBeLessThan(.03);
   });
 });
